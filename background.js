@@ -467,6 +467,21 @@ async function sendToReadySource(source, tabId, message, timeoutMs = 15000) {
   return readyCommandQueue.queueCommand(source, message, timeoutMs);
 }
 
+async function refreshPanelTabAfterOauthSuccess(tabId, url) {
+  if (!tabId) {
+    return null;
+  }
+
+  const currentTab = await chrome.tabs.get(tabId).catch(() => null);
+  if (url && (currentTab?.url || '') !== url) {
+    await chrome.tabs.update(tabId, { url, active: true });
+  } else {
+    await chrome.tabs.reload(tabId, { bypassCache: true });
+  }
+
+  return waitForTabComplete(tabId, 30000);
+}
+
 async function syncCurrentAccount(state) {
   const account = await ensureCurrentAccount(state);
   const client = buildClient(state);
@@ -960,6 +975,12 @@ const handlers = {
           vpsPassword: state.vpsPassword,
         },
       }, 15000);
+      try {
+        await refreshPanelTabAfterOauthSuccess(tabId, state.vpsUrl);
+        await addLog('步骤 9：OAuth 已成功，已自动刷新 CPA 页面，便于下一轮重新抓取授权链接', 'info');
+      } catch (error) {
+        await addLog(`步骤 9：OAuth 已成功，但自动刷新 CPA 页面失败：${error.message || String(error)}`, 'warn');
+      }
       return result;
     }, {
       startMessage: '步骤 9：正在把 localhost 回调地址回填到 CPA 面板...',
